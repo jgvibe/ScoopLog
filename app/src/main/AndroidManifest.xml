@@ -122,6 +122,14 @@
             android:theme="@style/Theme.MyApplication" />
 
         <activity
+            android:name=".drawer.PomodoroActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.MyApplication"
+            android:turnScreenOn="true" />
+
+        <activity
             android:name=".drawer.VoiceRecordPermissionActivity"
             android:exported="false"
             android:excludeFromRecents="true"
