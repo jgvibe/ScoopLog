@@ -17,7 +17,8 @@ enum class DrawerActionId {
     COLOR,
     LENS,
     QR,
-    KEITH
+    KEITH,
+    POMODORO
 }
 
 data class DrawerActionSpec(
@@ -50,7 +51,8 @@ object DrawerCatalog {
         DrawerActionSpec(DrawerActionId.COLOR, "Color Picker", true),
         DrawerActionSpec(DrawerActionId.LENS, "Lens", true),
         DrawerActionSpec(DrawerActionId.QR, "QR", true),
-        DrawerActionSpec(DrawerActionId.KEITH, "Keith", true)
+        DrawerActionSpec(DrawerActionId.KEITH, "Keith", true),
+        DrawerActionSpec(DrawerActionId.POMODORO, "Pomodoro", true)
     )
 
     fun spec(id: DrawerActionId): DrawerActionSpec = specs.first { it.id == id }
