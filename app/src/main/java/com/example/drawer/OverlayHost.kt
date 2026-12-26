@@ -70,6 +70,7 @@ object OverlayHost {
     fun stop() {
         mainHandler.post {
             hidePanels()
+            PomodoroHost.shutdown()
             hideEdgeHandle()
             keepAwakeView?.let { view ->
                 windowManager?.let { wm -> runCatching { wm.removeView(view) } }
@@ -1651,7 +1652,11 @@ object OverlayHost {
                     DrawerActions.openQrScanner(context)
                 }
             ),
-            DrawerActionId.KEITH to ActionTile("", "Keith", iconRes = com.example.R.drawable.ic_drawer_keith) { launchPackage("com.keith.app") }
+            DrawerActionId.KEITH to ActionTile("", "Keith", iconRes = com.example.R.drawable.ic_drawer_keith) { launchPackage("com.keith.app") },
+            DrawerActionId.POMODORO to ActionTile("", "Pomodoro", iconRes = com.example.R.drawable.ic_drawer_pomodoro) {
+                hidePanels()
+                mainHandler.postDelayed({ PomodoroHost.show(context) }, 180)
+            }
         ).mapKeys { it.key.name }
     }
 
