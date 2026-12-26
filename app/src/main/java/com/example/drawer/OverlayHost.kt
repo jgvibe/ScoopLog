@@ -45,6 +45,7 @@ object OverlayHost {
     private var edgesHiddenByRules = false
     private var selectedTab = Tab.ACTIONS
     private var editingNoteId: String? = null
+    private var drawer3InFront = false
     private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
 
     fun start(context: Context) {
@@ -397,14 +398,20 @@ object OverlayHost {
         render()
 
         val metrics = context.resources.displayMetrics
-        val panelParams = FrameLayout.LayoutParams(
-            (metrics.widthPixels * 0.88f).toInt(),
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            marginStart = dp(context, 12)
-        }
-        root.addView(panel, panelParams)
+        val panelWidth = (metrics.widthPixels * 0.88f).toInt()
+        val stack = drawerStack(context, panel, panelWidth)
+        root.clipChildren = false
+        root.clipToPadding = false
+        root.addView(
+            stack,
+            FrameLayout.LayoutParams(
+                panelWidth,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                marginStart = dp(context, 12)
+            }
+        )
 
         wm.addView(
             root,
@@ -744,6 +751,129 @@ object OverlayHost {
         drawerView?.let { view -> runCatching { wm.removeView(view) } }
         drawerView = null
         editingNoteId = null
+        drawer3InFront = false
+    }
+
+    private fun drawerStack(context: Context, drawer1: View, panelWidth: Int): FrameLayout {
+        val peek = dp(context, DRAWER3_PEEK_DP)
+        val drawer3 = drawer3Sheet(context)
+        val stack = FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        stack.addView(
+            drawer3,
+            FrameLayout.LayoutParams(panelWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
+        )
+        stack.addView(
+            drawer1,
+            FrameLayout.LayoutParams(panelWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
+        )
+        lateinit var hit: View
+        val handle = View(context).apply {
+            tag = "drawer3-handle"
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFE5E5EA"))
+                cornerRadius = dp(context, 4).toFloat()
+            }
+            setOnClickListener { swapDrawerStack(stack, drawer1, drawer3, this, hit, peek) }
+        }
+        hit = View(context).apply {
+            tag = "drawer3-hit"
+            setOnClickListener { swapDrawerStack(stack, drawer1, drawer3, handle, this, peek) }
+        }
+        stack.addView(
+            handle,
+            FrameLayout.LayoutParams(dp(context, 44), dp(context, 6), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(context, 10)
+            }
+        )
+        stack.addView(hit, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, peek, Gravity.TOP))
+        stack.post {
+            if (drawerView == null) return@post
+            val sheetHeight = drawer1.height
+            if (sheetHeight <= 0) return@post
+            drawer1.layoutParams = FrameLayout.LayoutParams(panelWidth, sheetHeight)
+            drawer3.layoutParams = FrameLayout.LayoutParams(panelWidth, sheetHeight)
+            stack.layoutParams = (stack.layoutParams as FrameLayout.LayoutParams).apply {
+                height = sheetHeight + peek
+            }
+            placeDrawerStack(drawer1, drawer3, handle, hit, peek, animate = false)
+        }
+        return stack
+    }
+
+    private fun drawer3Sheet(context: Context): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 12))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F21C1C1E"))
+                cornerRadius = dp(context, 28).toFloat()
+            }
+            setOnClickListener { }
+            addView(
+                TextView(context).apply {
+                    text = "Drawer 3"
+                    textSize = 22f
+                    setTextColor(Color.WHITE)
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    text = "Placeholder sheet for the peek test."
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#8A8A8E"))
+                    setPadding(0, dp(context, 12), 0, 0)
+                }
+            )
+        }
+    }
+
+    private fun swapDrawerStack(
+        stack: FrameLayout,
+        drawer1: View,
+        drawer3: View,
+        handle: View,
+        hit: View,
+        peek: Int
+    ) {
+        if (stack.tag == true) return
+        stack.tag = true
+        drawer3InFront = !drawer3InFront
+        placeDrawerStack(drawer1, drawer3, handle, hit, peek, animate = true)
+        stack.postDelayed({ stack.tag = false }, 180L)
+    }
+
+    private fun placeDrawerStack(
+        drawer1: View,
+        drawer3: View,
+        handle: View,
+        hit: View,
+        peek: Int,
+        animate: Boolean
+    ) {
+        val front = if (drawer3InFront) drawer3 else drawer1
+        val back = if (drawer3InFront) drawer1 else drawer3
+        val duration = if (animate) 180L else 0L
+        back.animate().cancel()
+        front.animate().cancel()
+        back.elevation = 0f
+        front.elevation = dp(front.context, 8).toFloat()
+        if (animate) {
+            back.animate().translationY(0f).setDuration(duration).start()
+            front.animate().translationY(peek.toFloat()).setDuration(duration).withEndAction {
+                front.bringToFront()
+                handle.bringToFront()
+                hit.bringToFront()
+            }.start()
+        } else {
+            back.translationY = 0f
+            front.translationY = peek.toFloat()
+        }
+        front.bringToFront()
+        handle.bringToFront()
+        hit.bringToFront()
     }
 
     private fun hidePie() {
@@ -1709,4 +1839,5 @@ object OverlayHost {
     internal const val TILE_VISIBLE_ROWS = 4
     internal const val DRAWER_BODY_HEIGHT_DP =
         TILE_VISIBLE_ROWS * (TILE_HEIGHT_DP + TILE_MARGIN_DP * 2)
+    private const val DRAWER3_PEEK_DP = 28
 }
