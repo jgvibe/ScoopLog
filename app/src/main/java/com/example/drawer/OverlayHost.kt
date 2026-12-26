@@ -338,7 +338,6 @@ object OverlayHost {
             }
         )
         panel.addView(header)
-        peekHandle(context) { showToggleDrawer() }?.let(panel::addView)
 
         val bodyScroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
