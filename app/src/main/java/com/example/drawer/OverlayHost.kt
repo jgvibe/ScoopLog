@@ -1446,25 +1446,26 @@ object OverlayHost {
 
     private fun actionTileMap(context: Context): Map<String, ActionTile> {
         return mapOf(
-            DrawerActionId.AI_SELECT to ActionTile("▣", "AI Select") {
+            DrawerActionId.AI_SELECT to ActionTile("", "AI Select", iconRes = com.example.R.drawable.ic_drawer_ai_select) {
                 hidePanels()
                 mainHandler.postDelayed({ DrawerActions.openAiSelect(context) }, 180)
             },
-            DrawerActionId.SCREENSHOT to ActionTile("✂", "Screenshot") {
+            DrawerActionId.SCREENSHOT to ActionTile("", "Screenshot", iconRes = com.example.R.drawable.ic_drawer_screenshot) {
                 hidePanels()
                 mainHandler.postDelayed({ DrawerActions.screenshot(context) {} }, 180)
             },
-            DrawerActionId.SNIP to ActionTile("⬚", "Snip") {
+            DrawerActionId.SNIP to ActionTile("", "Snip", iconRes = com.example.R.drawable.ic_drawer_snip) {
                 hidePanels()
                 mainHandler.postDelayed({ startSnip() }, 180)
             },
-            DrawerActionId.RECORDER to ActionTile("●", "Recorder") {
+            DrawerActionId.RECORDER to ActionTile("", "Recorder", iconRes = com.example.R.drawable.ic_drawer_recorder) {
                 hidePanels()
                 mainHandler.postDelayed({ DrawerActions.openScreenRecorder(context) }, 180)
             },
             DrawerActionId.VOICE to ActionTile(
-                "🎙",
-                "Voice",
+                "",
+                "Voice Recorder",
+                iconRes = com.example.R.drawable.ic_drawer_voice,
                 onLongPress = {
                     hidePanels()
                     mainHandler.postDelayed({ DrawerActions.openVoiceNotes(context) }, 180)
@@ -1473,11 +1474,11 @@ object OverlayHost {
                 hidePanels()
                 mainHandler.postDelayed({ DrawerActions.openVoiceRecorder(context, autoStart = true) }, 180)
             },
-            DrawerActionId.STICKY to ActionTile("▤", "Sticky") {
+            DrawerActionId.STICKY to ActionTile("", "Sticky Notes", iconRes = com.example.R.drawable.ic_drawer_sticky) {
                 hidePanels()
                 mainHandler.postDelayed({ StickyNoteHost.show(context) }, 180)
             },
-            DrawerActionId.BOARDS to ActionTile("B", "Boards") {
+            DrawerActionId.BOARDS to ActionTile("", "Boards", iconRes = com.example.R.drawable.ic_drawer_boards) {
                 hidePanels()
                 mainHandler.postDelayed({
                     if (!DrawerActions.launchPackage(context, "com.aistudio.boards.kxmrvq")) {
@@ -1485,43 +1486,43 @@ object OverlayHost {
                     }
                 }, 180)
             },
-            DrawerActionId.TEXT_PICK to ActionTile("T", "Text Pick") {
+            DrawerActionId.TEXT_PICK to ActionTile("", "Text Pick", iconRes = com.example.R.drawable.ic_drawer_text_pick) {
                 hidePanels()
                 mainHandler.postDelayed({ showTextPicker() }, 180)
             },
-            DrawerActionId.FORCE_STOP to ActionTile("⊘", "Force Stop") {
+            DrawerActionId.FORCE_STOP to ActionTile("", "Force Stop", iconRes = com.example.R.drawable.ic_drawer_force_stop) {
                 val pkg = DrawerActions.currentUserPackage(context)
                 hidePanels()
                 mainHandler.postDelayed({
                     DrawerActions.forceStopCurrentApp(context, pkg, relaunch = false)
                 }, 180)
             },
-            DrawerActionId.RESTART to ActionTile("↻", "Restart") {
+            DrawerActionId.RESTART to ActionTile("", "Restart App", iconRes = com.example.R.drawable.ic_drawer_restart) {
                 val pkg = DrawerActions.currentUserPackage(context)
                 hidePanels()
                 mainHandler.postDelayed({
                     DrawerActions.forceStopCurrentApp(context, pkg, relaunch = true)
                 }, 180)
             },
-            DrawerActionId.ROTATE to ActionTile("⟳", "Rotate") { DrawerActions.toggleAutoRotate(context) },
-            DrawerActionId.COLOR to ActionTile("◉", "Color", iconRes = com.example.R.drawable.ic_eyedropper) {
+            DrawerActionId.ROTATE to ActionTile("", "Rotate", iconRes = com.example.R.drawable.ic_drawer_rotate) { DrawerActions.toggleAutoRotate(context) },
+            DrawerActionId.COLOR to ActionTile("", "Color Picker", iconRes = com.example.R.drawable.ic_drawer_color) {
                 hidePanels()
                 mainHandler.postDelayed({ showColorPicker() }, 180)
             },
-            DrawerActionId.LENS to ActionTile("◎", "Lens", iconRes = com.example.R.drawable.ic_lens) {
+            DrawerActionId.LENS to ActionTile("", "Lens", iconRes = com.example.R.drawable.ic_drawer_lens) {
                 hidePanels()
                 DrawerActions.openLens(context)
             },
             DrawerActionId.QR to ActionTile(
-                "▦",
+                "",
                 "QR",
-                iconRes = com.example.R.drawable.ic_qr,
+                iconRes = com.example.R.drawable.ic_drawer_qr,
                 onTap = {
                     hidePanels()
                     DrawerActions.openQrScanner(context)
                 }
             ),
-            DrawerActionId.KEITH to ActionTile("K", "Keith") { launchPackage("com.keith.app") }
+            DrawerActionId.KEITH to ActionTile("", "Keith", iconRes = com.example.R.drawable.ic_drawer_keith) { launchPackage("com.keith.app") }
         ).mapKeys { it.key.name }
     }
 
