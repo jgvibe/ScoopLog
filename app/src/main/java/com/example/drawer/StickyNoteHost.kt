@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
@@ -30,19 +31,28 @@ import kotlin.math.max
 import kotlin.math.min
 
 object StickyNoteHost {
-    private const val DEFAULT_WIDTH_DP = 308
-    private const val DEFAULT_HEIGHT_DP = 236
-    private const val MIN_WIDTH_DP = 200
-    private const val MIN_HEIGHT_DP = 148
+    private const val DEFAULT_WIDTH_DP = StickyNoteSize.DEFAULT_WIDTH_DP
+    private const val DEFAULT_HEIGHT_DP = StickyNoteSize.DEFAULT_HEIGHT_DP
+    private const val OPEN_MIN_WIDTH_DP = StickyNoteSize.OPEN_MIN_WIDTH_DP
+    private const val OPEN_MIN_HEIGHT_DP = StickyNoteSize.OPEN_MIN_HEIGHT_DP
+    private const val MIN_WIDTH_DP = StickyNoteSize.MIN_WIDTH_DP
+    private const val MIN_HEIGHT_DP = StickyNoteSize.MIN_HEIGHT_DP
+    private const val BUBBLE_SIZE_DP = StickyNoteSize.BUBBLE_SIZE_DP
+    private const val COLLAPSE_SIZE_DP = StickyNoteSize.COLLAPSE_SIZE_DP
     private const val HANDLE_DP = 32
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var noteView: NoteCard? = null
+    private var contentView: View? = null
+    private var markView: View? = null
+    private var handleView: View? = null
     private var windowManager: WindowManager? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var draft: String = ""
     private var lastWidth = 0
     private var lastHeight = 0
+    private var lastOpenWidth = 0
+    private var lastOpenHeight = 0
 
     fun showing(): Boolean = noteView != null
 
@@ -122,26 +132,46 @@ object StickyNoteHost {
             )
         }
         val handle = ResizeHandle(context)
+        val mark = NoteMark(context)
         val screen = screenSize(context, wm)
         val minWidth = min(dp(MIN_WIDTH_DP), screen.x)
         val minHeight = min(dp(MIN_HEIGHT_DP), screen.y)
-        val cardWidth = fittedSize(lastWidth, dp(DEFAULT_WIDTH_DP), minWidth, screen.x)
-        val cardHeight = fittedSize(lastHeight, dp(DEFAULT_HEIGHT_DP), minHeight, screen.y)
-        val card = NoteCard(
+        val collapsePx = dp(COLLAPSE_SIZE_DP)
+        val startCollapsed = lastWidth > 0 && lastHeight > 0 && StickyNoteSize.shouldCollapse(lastWidth, lastHeight, collapsePx)
+        val cardWidth = if (startCollapsed) {
+            min(dp(BUBBLE_SIZE_DP), screen.x)
+        } else {
+            fittedSize(lastWidth, dp(DEFAULT_WIDTH_DP), minWidth, screen.x)
+        }
+        val cardHeight = if (startCollapsed) {
+            min(dp(BUBBLE_SIZE_DP), screen.y)
+        } else {
+            fittedSize(lastHeight, dp(DEFAULT_HEIGHT_DP), minHeight, screen.y)
+        }
+        if (!startCollapsed) {
+            rememberOpenSize(cardWidth, cardHeight, dp(OPEN_MIN_WIDTH_DP), dp(OPEN_MIN_HEIGHT_DP))
+        }
+        lateinit var card: NoteCard
+        card = NoteCard(
             context,
             dismissTarget = dismiss,
             resizeTarget = handle,
             onDragStart = { hideKeyboard(context, editor) },
             onDragBy = { dx, dy -> moveBy(dx, dy) },
             onResizeStart = { hideKeyboard(context, editor) },
-            onResizeTo = { width, height -> resizeTo(width, height) }
+            onResizeTo = { width, height -> resizeTo(width, height) },
+            onExpandTap = { expandFromBubble() }
         ).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FFFFF3A0"))
-                cornerRadius = dp(16).toFloat()
-            }
+            background = noteBackground(dp(if (startCollapsed) BUBBLE_SIZE_DP / 2 else 16))
             addView(
                 content,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                mark,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
@@ -167,6 +197,7 @@ object StickyNoteHost {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         clampToScreen(params, screen, minWidth, minHeight)
+        applyCollapsedUi(card, content, handle, mark, startCollapsed, dp(BUBBLE_SIZE_DP / 2), dp(16))
         val added = runCatching { wm.addView(card, params) }.isSuccess
         if (!added) {
             DrawerActions.toast(context, "Could not put the sticky note on screen")
@@ -174,10 +205,17 @@ object StickyNoteHost {
         }
         windowManager = wm
         noteView = card
+        contentView = content
+        markView = mark
+        handleView = handle
         layoutParams = params
         lastWidth = params.width
         lastHeight = params.height
-        editor.requestFocus()
+        if (startCollapsed) {
+            editor.clearFocus()
+        } else {
+            editor.requestFocus()
+        }
     }
 
     private fun moveBy(dx: Int, dy: Int) {
@@ -196,6 +234,7 @@ object StickyNoteHost {
         val view = noteView ?: return
         val params = layoutParams ?: return
         val wm = windowManager ?: return
+        if (view.collapsed) return
         val density = view.context.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val screen = screenSize(view.context, wm)
@@ -204,9 +243,95 @@ object StickyNoteHost {
         params.width = width.coerceIn(minWidth, max(minWidth, screen.x - params.x))
         params.height = height.coerceIn(minHeight, max(minHeight, screen.y - params.y))
         clampToScreen(params, screen, minWidth, minHeight)
+        if (StickyNoteSize.shouldCollapse(params.width, params.height, dp(COLLAPSE_SIZE_DP))) {
+            collapseToBubble()
+            return
+        }
+        rememberOpenSize(params.width, params.height, dp(OPEN_MIN_WIDTH_DP), dp(OPEN_MIN_HEIGHT_DP))
         lastWidth = params.width
         lastHeight = params.height
         runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun collapseToBubble() {
+        val view = noteView ?: return
+        val params = layoutParams ?: return
+        val wm = windowManager ?: return
+        val density = view.context.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val screen = screenSize(view.context, wm)
+        val editor = findEditor(view)
+        if (editor != null) {
+            draft = editor.text?.toString().orEmpty()
+            hideKeyboard(view.context, editor)
+            editor.clearFocus()
+        }
+        rememberOpenSize(params.width, params.height, dp(OPEN_MIN_WIDTH_DP), dp(OPEN_MIN_HEIGHT_DP))
+        val bubble = min(dp(BUBBLE_SIZE_DP), min(screen.x, screen.y))
+        params.width = bubble
+        params.height = bubble
+        clampToScreen(params, screen, bubble, bubble)
+        lastWidth = params.width
+        lastHeight = params.height
+        val content = contentView ?: return
+        val mark = markView ?: return
+        val handle = handleView ?: return
+        applyCollapsedUi(view, content, handle, mark, true, dp(BUBBLE_SIZE_DP / 2), dp(16))
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun expandFromBubble() {
+        val view = noteView ?: return
+        val params = layoutParams ?: return
+        val wm = windowManager ?: return
+        if (!view.collapsed) return
+        val density = view.context.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val screen = screenSize(view.context, wm)
+        val minWidth = min(dp(MIN_WIDTH_DP), screen.x)
+        val minHeight = min(dp(MIN_HEIGHT_DP), screen.y)
+        params.width = StickyNoteSize.expandedSize(lastOpenWidth, dp(DEFAULT_WIDTH_DP), dp(OPEN_MIN_WIDTH_DP), screen.x)
+        params.height = StickyNoteSize.expandedSize(lastOpenHeight, dp(DEFAULT_HEIGHT_DP), dp(OPEN_MIN_HEIGHT_DP), screen.y)
+        clampToScreen(params, screen, minWidth, minHeight)
+        lastWidth = params.width
+        lastHeight = params.height
+        rememberOpenSize(params.width, params.height, dp(OPEN_MIN_WIDTH_DP), dp(OPEN_MIN_HEIGHT_DP))
+        val content = contentView ?: return
+        val mark = markView ?: return
+        val handle = handleView ?: return
+        applyCollapsedUi(view, content, handle, mark, false, dp(BUBBLE_SIZE_DP / 2), dp(16))
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun applyCollapsedUi(
+        card: NoteCard,
+        content: View,
+        handle: View,
+        mark: View,
+        collapsed: Boolean,
+        bubbleRadiusPx: Int,
+        openRadiusPx: Int
+    ) {
+        card.collapsed = collapsed
+        content.visibility = if (collapsed) View.GONE else View.VISIBLE
+        handle.visibility = if (collapsed) View.GONE else View.VISIBLE
+        mark.visibility = if (collapsed) View.VISIBLE else View.GONE
+        card.background = noteBackground(if (collapsed) bubbleRadiusPx else openRadiusPx)
+        card.contentDescription = if (collapsed) "Note" else null
+    }
+
+    private fun noteBackground(radiusPx: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor("#FFFFF3A0"))
+            cornerRadius = radiusPx.toFloat()
+        }
+    }
+
+    private fun rememberOpenSize(width: Int, height: Int, openMinWidth: Int, openMinHeight: Int) {
+        if (width >= openMinWidth && height >= openMinHeight) {
+            lastOpenWidth = width
+            lastOpenHeight = height
+        }
     }
 
     private fun clampToScreen(
@@ -262,6 +387,9 @@ object StickyNoteHost {
         }
         windowManager?.let { wm -> runCatching { wm.removeView(view) } }
         noteView = null
+        contentView = null
+        markView = null
+        handleView = null
         windowManager = null
         layoutParams = null
     }
@@ -298,6 +426,53 @@ object StickyNoteHost {
         }
     }
 
+    private class NoteMark(context: Context) : View(context) {
+        private val density = context.resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FF1C1C1E")
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.75f * density
+        }
+        private val path = Path()
+
+        init {
+            contentDescription = "Note"
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val size = min(width, height) * 0.48f
+            val left = (width - size) / 2f
+            val top = (height - size) / 2f
+            canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(size / 24f, size / 24f)
+            canvas.rotate(-9f, 12f, 12f)
+            path.reset()
+            path.moveTo(5.25f, 5.65f)
+            path.cubicTo(5.25f, 4.7f, 6.0f, 3.95f, 6.85f, 3.95f)
+            path.lineTo(13.95f, 3.95f)
+            path.lineTo(19.2f, 9.2f)
+            path.lineTo(19.2f, 17.55f)
+            path.cubicTo(19.2f, 18.5f, 18.45f, 19.25f, 17.5f, 19.25f)
+            path.lineTo(6.55f, 19.25f)
+            path.cubicTo(5.5f, 19.25f, 4.65f, 18.4f, 4.65f, 17.35f)
+            path.close()
+            canvas.drawPath(path, paint)
+            path.reset()
+            path.moveTo(13.95f, 4.1f)
+            path.lineTo(13.95f, 7.75f)
+            path.cubicTo(13.95f, 8.55f, 14.6f, 9.2f, 15.4f, 9.2f)
+            path.lineTo(19.1f, 9.2f)
+            canvas.drawPath(path, paint)
+            canvas.drawLine(7.25f, 11.45f, 13.6f, 11.45f, paint)
+            canvas.drawLine(7.25f, 14.35f, 11.7f, 14.35f, paint)
+            canvas.restore()
+        }
+    }
+
     private class NoteCard(
         context: Context,
         private val dismissTarget: View,
@@ -305,8 +480,10 @@ object StickyNoteHost {
         private val onDragStart: () -> Unit,
         private val onDragBy: (dx: Int, dy: Int) -> Unit,
         private val onResizeStart: () -> Unit,
-        private val onResizeTo: (width: Int, height: Int) -> Unit
+        private val onResizeTo: (width: Int, height: Int) -> Unit,
+        private val onExpandTap: () -> Unit
     ) : FrameLayout(context) {
+        var collapsed = false
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
         private var downRawX = 0f
@@ -331,8 +508,8 @@ object StickyNoteHost {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    val onResize = hits(resizeTarget, ev.rawX, ev.rawY)
-                    ignoreGesture = hits(dismissTarget, ev.rawX, ev.rawY)
+                    val onResize = !collapsed && hits(resizeTarget, ev.rawX, ev.rawY)
+                    ignoreGesture = !collapsed && hits(dismissTarget, ev.rawX, ev.rawY)
                     resizing = onResize && !ignoreGesture
                     tracking = !ignoreGesture && !resizing
                     dragging = false
@@ -378,11 +555,19 @@ object StickyNoteHost {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(startDrag)
                     val wasBusy = dragging || resizing
+                    val expand = collapsed &&
+                        tracking &&
+                        ev.actionMasked == MotionEvent.ACTION_UP &&
+                        !movedBeyondSlop(ev.rawX, ev.rawY)
                     tracking = false
                     dragging = false
                     resizing = false
                     ignoreGesture = false
                     if (wasBusy) return true
+                    if (expand) {
+                        onExpandTap()
+                        return true
+                    }
                 }
             }
             if (dragging || resizing) return true
@@ -399,6 +584,7 @@ object StickyNoteHost {
         }
 
         private fun hits(target: View, rawX: Float, rawY: Float): Boolean {
+            if (target.visibility != VISIBLE || target.width <= 0 || target.height <= 0) return false
             val loc = IntArray(2)
             target.getLocationOnScreen(loc)
             return rawX >= loc[0] &&
