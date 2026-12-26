@@ -35,6 +35,8 @@ object DrawerCatalog {
     private const val KEY_OFF = "action_off"
     private const val KEY_ZONE = "handle_zone"
     private const val KEY_WIDE = "handle_wide"
+    private const val KEY_DEFAULTS_REV = "action_defaults_rev"
+    private const val DEFAULTS_REV = 2
 
     val specs = listOf(
         DrawerActionSpec(DrawerActionId.AI_SELECT, "AI Select", true),
@@ -45,8 +47,8 @@ object DrawerCatalog {
         DrawerActionSpec(DrawerActionId.STICKY, "Sticky Notes", true),
         DrawerActionSpec(DrawerActionId.BOARDS, "Boards", true),
         DrawerActionSpec(DrawerActionId.TEXT_PICK, "Text Pick", true),
-        DrawerActionSpec(DrawerActionId.FORCE_STOP, "Force Stop", false),
-        DrawerActionSpec(DrawerActionId.RESTART, "Restart App", false),
+        DrawerActionSpec(DrawerActionId.FORCE_STOP, "Force Stop", true),
+        DrawerActionSpec(DrawerActionId.RESTART, "Restart App", true),
         DrawerActionSpec(DrawerActionId.ROTATE, "Rotate", true),
         DrawerActionSpec(DrawerActionId.COLOR, "Color Picker", true),
         DrawerActionSpec(DrawerActionId.LENS, "Lens", true),
@@ -70,11 +72,13 @@ object DrawerCatalog {
         order(context).filter { isEnabled(context, it) }
 
     fun isEnabled(context: Context, id: DrawerActionId): Boolean {
+        applyRevisedDefaults(context)
         val off = offSet(context)
         return if (off == null) spec(id).defaultOn else id.name !in off
     }
 
     fun setEnabled(context: Context, id: DrawerActionId, enabled: Boolean) {
+        applyRevisedDefaults(context)
         val off = (offSet(context) ?: specs.filterNot { it.defaultOn }.map { it.id.name }.toSet()).toMutableSet()
         if (enabled) off.remove(id.name) else off.add(id.name)
         prefs(context).edit().putString(KEY_OFF, off.joinToString(",")).apply()
@@ -103,6 +107,21 @@ object DrawerCatalog {
 
     fun setHandleWide(context: Context, wide: Boolean) {
         prefs(context).edit().putBoolean(KEY_WIDE, wide).apply()
+    }
+
+    private fun applyRevisedDefaults(context: Context) {
+        val store = prefs(context)
+        if (store.getInt(KEY_DEFAULTS_REV, 1) >= DEFAULTS_REV) return
+        val editor = store.edit().putInt(KEY_DEFAULTS_REV, DEFAULTS_REV)
+        val raw = store.getString(KEY_OFF, null)
+        if (raw != null) {
+            val next = raw.split(",").filter { it.isNotBlank() }.toMutableSet()
+            next.remove(DrawerActionId.FORCE_STOP.name)
+            next.remove(DrawerActionId.RESTART.name)
+            next.remove(DrawerActionId.POMODORO.name)
+            editor.putString(KEY_OFF, next.joinToString(","))
+        }
+        editor.apply()
     }
 
     private fun offSet(context: Context): Set<String>? {

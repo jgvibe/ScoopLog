@@ -38,7 +38,7 @@ class DrawerCatalogTest {
     }
 
     @Test
-    fun defaultsHideForceStopAndRestart() {
+    fun defaultsShowForceStopRestartAndPomodoro() {
         val visible = DrawerCatalog.visible(context)
         assertTrue(DrawerActionId.SCREENSHOT in visible)
         assertTrue(DrawerActionId.SNIP in visible)
@@ -59,21 +59,44 @@ class DrawerCatalogTest {
         assertFalse(DrawerActionId.BOARDS.name in DrawerItems.visibleOn(context, DrawerHome.TOGGLE))
         assertTrue(DrawerActionId.POMODORO in visible)
         assertEquals("Pomodoro", DrawerCatalog.spec(DrawerActionId.POMODORO).label)
+        assertTrue(DrawerCatalog.spec(DrawerActionId.POMODORO).defaultOn)
         assertTrue(DrawerActionId.POMODORO.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
         assertFalse(DrawerActionId.POMODORO.name in DrawerItems.visibleOn(context, DrawerHome.TOGGLE))
-        assertFalse(DrawerActionId.FORCE_STOP in visible)
-        assertFalse(DrawerActionId.RESTART in visible)
+        assertTrue(DrawerActionId.FORCE_STOP in visible)
+        assertTrue(DrawerCatalog.spec(DrawerActionId.FORCE_STOP).defaultOn)
+        assertEquals("Force Stop", DrawerCatalog.spec(DrawerActionId.FORCE_STOP).label)
+        assertTrue(DrawerActionId.FORCE_STOP.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
+        assertTrue(DrawerActionId.RESTART in visible)
+        assertTrue(DrawerCatalog.spec(DrawerActionId.RESTART).defaultOn)
+        assertEquals("Restart App", DrawerCatalog.spec(DrawerActionId.RESTART).label)
+        assertTrue(DrawerActionId.RESTART.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
         assertFalse(DrawerCatalog.specs.any { it.label == "Song Search" })
     }
 
     @Test
     fun actionsCanBeTurnedOnOffAndReordered() {
-        DrawerCatalog.setEnabled(context, DrawerActionId.FORCE_STOP, true)
+        DrawerCatalog.setEnabled(context, DrawerActionId.FORCE_STOP, false)
         DrawerCatalog.setEnabled(context, DrawerActionId.LENS, false)
         DrawerCatalog.move(context, DrawerActionId.QR, -1)
         val visible = DrawerCatalog.visible(context)
-        assertTrue(DrawerActionId.FORCE_STOP in visible)
+        assertFalse(DrawerActionId.FORCE_STOP in visible)
         assertFalse(DrawerActionId.LENS in visible)
+        assertTrue(DrawerActionId.RESTART in visible)
+        assertTrue(DrawerActionId.POMODORO in visible)
         assertEquals(DrawerActionId.QR, DrawerCatalog.order(context)[DrawerCatalog.order(context).indexOf(DrawerActionId.LENS) - 1])
+    }
+
+    @Test
+    fun savedOffSetPicksUpTheNewDefaultOnActionsOnce() {
+        context.getSharedPreferences("keith_drawer", Context.MODE_PRIVATE).edit()
+            .putString("action_off", "FORCE_STOP,RESTART,LENS")
+            .commit()
+        val visible = DrawerCatalog.visible(context)
+        assertTrue(DrawerActionId.FORCE_STOP in visible)
+        assertTrue(DrawerActionId.RESTART in visible)
+        assertTrue(DrawerActionId.POMODORO in visible)
+        assertFalse(DrawerActionId.LENS in visible)
+        DrawerCatalog.setEnabled(context, DrawerActionId.FORCE_STOP, false)
+        assertFalse(DrawerActionId.FORCE_STOP in DrawerCatalog.visible(context))
     }
 }
