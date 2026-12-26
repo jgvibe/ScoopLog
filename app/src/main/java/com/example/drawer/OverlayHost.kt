@@ -1,7 +1,10 @@
 package com.example.drawer
 
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -37,6 +41,8 @@ object OverlayHost {
     private var followUpView: View? = null
     private var pickerView: View? = null
     private var keepAwakeView: View? = null
+    private var screenReceiver: BroadcastReceiver? = null
+    private var edgesHiddenByRules = false
     private var selectedTab = Tab.ACTIONS
     private var editingNoteId: String? = null
     private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
@@ -48,6 +54,7 @@ object OverlayHost {
             if (!DrawerStatus.canDrawOverlays(app)) return@Runnable
             appContext = app
             windowManager = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            watchScreen(app)
             showEdgeHandle()
             listenForClips(app)
         }
@@ -68,6 +75,7 @@ object OverlayHost {
             }
             keepAwakeView = null
             stopListeningForClips()
+            stopWatchingScreen()
             windowManager = null
             appContext = null
         }
@@ -87,11 +95,44 @@ object OverlayHost {
 
     fun isRunning(): Boolean = edgeViews.isNotEmpty()
 
+    data class DrawerPreviewPill(
+        val id: String,
+        val glyph: String,
+        val label: String,
+        val iconRes: Int
+    )
+
+    fun previewPills(context: Context, surface: DrawerHome): List<DrawerPreviewPill> {
+        val tiles = actionTileMap(context) + toggleTileMap(context)
+        return DrawerItems.visibleOn(context, surface).mapNotNull { id ->
+            tiles[id]?.let { DrawerPreviewPill(id, it.glyph, it.label, it.iconRes) }
+        }
+    }
+
+    fun refreshOpenDrawers() {
+        mainHandler.post {
+            if (drawerView != null) showDrawer()
+            if (toggleView != null) showToggleDrawer()
+        }
+    }
+
     fun reloadHandle() {
         mainHandler.post {
             hideEdgeHandle()
-            if (DrawerStatus.isEnabled(appContext ?: return@post)) showEdgeHandle()
+            val context = appContext ?: return@post
+            val paused = DrawerEdgeRules.edgesPaused(context)
+            edgesHiddenByRules = paused
+            if (DrawerStatus.isEnabled(context) && !paused) showEdgeHandle()
         }
+    }
+
+    fun noteForeground(packageName: String?, keyboardVisible: Boolean) {
+        DrawerEdgeRules.foregroundPackage = packageName
+        DrawerEdgeRules.keyboardVisible = keyboardVisible
+        val context = appContext ?: return
+        val paused = DrawerEdgeRules.edgesPaused(context)
+        if (paused == edgesHiddenByRules) return
+        reloadHandle()
     }
 
     fun postToMain(work: () -> Unit) {
@@ -123,59 +164,119 @@ object OverlayHost {
         if (edgeViews.isNotEmpty()) return
 
         val metrics = context.resources.displayMetrics
-        val thickness = dp(context, if (DrawerCatalog.handleWide(context)) 28 else 18)
+        val markerColor = edgeMarkerColor(context)
         DrawerEntrances.enabled(context).forEach { entrance ->
+            val layout = DrawerEdgeLayout.get(context, entrance.edge, entrance.zone)
             val handle = View(context).apply {
-                setBackgroundColor(
-                    if (entrance.usesHandle) Color.parseColor("#668EB4FF") else Color.parseColor("#018EB4FF")
-                )
+                setBackgroundColor(markerColor)
                 setOnTouchListener(EntranceListener(entrance))
             }
             val vertical = entrance.edge == DrawerEdge.LEFT || entrance.edge == DrawerEdge.RIGHT
-            val span = if (vertical) metrics.heightPixels / 3 else metrics.widthPixels / 3
-            val gravity = entranceGravity(entrance)
-            val params = overlayParams(
+            val edgeLength = if (vertical) metrics.heightPixels else metrics.widthPixels
+            val thickness = dp(context, layout.thicknessDp)
+            val span = ((edgeLength * layout.lengthPercent) / 100).coerceAtLeast(thickness)
+            val start = ((edgeLength * layout.position) / 100).coerceIn(0, (edgeLength - span).coerceAtLeast(0))
+            val params = edgeOverlayParams(
                 width = if (vertical) thickness else span,
-                height = if (vertical) span else thickness,
-                gravity = gravity
+                height = if (vertical) span else thickness
             )
-            wm.addView(handle, params)
+            when (entrance.edge) {
+                DrawerEdge.LEFT -> {
+                    params.gravity = Gravity.TOP or Gravity.START
+                    params.y = start
+                }
+                DrawerEdge.RIGHT -> {
+                    params.gravity = Gravity.TOP or Gravity.END
+                    params.y = start
+                }
+                DrawerEdge.TOP -> {
+                    params.gravity = Gravity.TOP or Gravity.START
+                    params.x = start
+                }
+                DrawerEdge.BOTTOM -> {
+                    params.gravity = Gravity.BOTTOM or Gravity.START
+                    params.x = start
+                }
+            }
+            val edgeWm = edgeWindowManager(wm, params.type)
+            runCatching { edgeWm.addView(handle, params) }.onFailure {
+                runCatching {
+                    wm.addView(handle, overlayParams(params.width, params.height, params.gravity))
+                }
+            }
             edgeViews.add(handle)
         }
         edgeView = edgeViews.firstOrNull()
     }
 
-    private fun entranceGravity(entrance: DrawerEntrance): Int {
-        val along = when (entrance.zone) {
-            DrawerZone.START -> if (entrance.edge == DrawerEdge.LEFT || entrance.edge == DrawerEdge.RIGHT) {
-                Gravity.TOP
-            } else {
-                Gravity.START
-            }
-            DrawerZone.MIDDLE -> if (entrance.edge == DrawerEdge.LEFT || entrance.edge == DrawerEdge.RIGHT) {
-                Gravity.CENTER_VERTICAL
-            } else {
-                Gravity.CENTER_HORIZONTAL
-            }
-            DrawerZone.END -> if (entrance.edge == DrawerEdge.LEFT || entrance.edge == DrawerEdge.RIGHT) {
-                Gravity.BOTTOM
-            } else {
-                Gravity.END
+    private fun edgeMarkerColor(context: Context): Int {
+        val base = runCatching { Color.parseColor(DrawerEdgeRules.markerColor(context)) }
+            .getOrDefault(Color.parseColor(DrawerEdgeRules.DEFAULT_COLOR))
+        if (DrawerEdgeRules.markersShown(context)) {
+            return Color.argb(0x66, Color.red(base), Color.green(base), Color.blue(base))
+        }
+        return Color.argb(0x01, Color.red(base), Color.green(base), Color.blue(base))
+    }
+
+    private fun edgeWindowManager(fallback: WindowManager, type: Int): WindowManager {
+        val service = DrawerAccessibilityService.instance
+        if (service != null && type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+            return service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        }
+        return fallback
+    }
+
+    private fun edgeOverlayParams(width: Int, height: Int): WindowManager.LayoutParams {
+        val service = DrawerAccessibilityService.instance
+        val overKeyboard = appContext?.let { DrawerEdgeRules.edgesOverKeyboard(it) } == true
+        val type = if (service != null && overKeyboard) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        return WindowManager.LayoutParams(width, height, type, flags, PixelFormat.TRANSLUCENT)
+    }
+
+    private fun watchScreen(context: Context) {
+        if (screenReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                reloadHandle()
             }
         }
-        val side = when (entrance.edge) {
-            DrawerEdge.LEFT -> Gravity.START
-            DrawerEdge.RIGHT -> Gravity.END
-            DrawerEdge.TOP -> Gravity.TOP
-            DrawerEdge.BOTTOM -> Gravity.BOTTOM
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
-        return side or along
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        screenReceiver = receiver
+    }
+
+    private fun stopWatchingScreen() {
+        val context = appContext ?: return
+        val receiver = screenReceiver ?: return
+        runCatching { context.unregisterReceiver(receiver) }
+        screenReceiver = null
     }
 
     private fun hideEdgeHandle() {
-        val wm = windowManager ?: return
+        val managers = mutableListOf<WindowManager>()
+        windowManager?.let(managers::add)
+        val service = DrawerAccessibilityService.instance
+        if (service != null) {
+            managers.add(service.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+        }
         edgeViews.forEach { view ->
-            runCatching { wm.removeView(view) }
+            managers.forEach { wm -> runCatching { wm.removeView(view) } }
         }
         edgeViews.clear()
         edgeView = null
@@ -327,7 +428,7 @@ object OverlayHost {
             )
         }
         drawerTiles(context, DrawerHome.TOOL).forEach { tile ->
-            grid.addView(actionTile(context, tile))
+            grid.addView(actionTile(context, tile, DrawerHome.TOOL))
         }
         body.addView(grid)
     }
@@ -538,7 +639,7 @@ object OverlayHost {
         }
     }
 
-    private fun actionTile(context: Context, tile: ActionTile): View {
+    private fun actionTile(context: Context, tile: ActionTile, surface: DrawerHome): View {
         val iconSize = dp(context, TILE_ICON_DP)
         val tileHeight = dp(context, TILE_HEIGHT_DP)
         return LinearLayout(context).apply {
@@ -550,6 +651,7 @@ object OverlayHost {
             }
             setPadding(dp(context, 8), dp(context, 14), dp(context, 8), dp(context, 12))
             minimumHeight = tileHeight
+            tag = tile.id
             layoutParams = GridLayout.LayoutParams().apply {
                 width = 0
                 height = tileHeight
@@ -589,9 +691,13 @@ object OverlayHost {
                     setPadding(0, dp(context, 4), 0, 0)
                 }
             )
-            setOnClickListener { tile.onTap() }
+            setOnClickListener {
+                DrawerEdgeHaptics.rumble(context)
+                tile.onTap()
+            }
             tile.onLongPress?.let { longPress ->
                 setOnLongClickListener {
+                    DrawerEdgeHaptics.rumble(context)
                     longPress()
                     true
                 }
@@ -730,7 +836,7 @@ object OverlayHost {
             )
         }
         tiles.forEach { tile ->
-            grid.addView(actionTile(context, tile))
+            grid.addView(actionTile(context, tile, DrawerHome.TOGGLE))
         }
         val rows = (tiles.size + 3) / 4
         if (rows > TILE_VISIBLE_ROWS) {
@@ -1227,78 +1333,6 @@ object OverlayHost {
         pickerView = root
     }
 
-    private fun showQrLaunchPicker() {
-        val context = appContext ?: return
-        val wm = windowManager ?: return
-        hidePanels()
-        val current = QrStore.urlLaunch(context)
-        val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 18), dp(context, 16), dp(context, 18), dp(context, 16))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F21C1C1E"))
-                cornerRadius = dp(context, 24).toFloat()
-            }
-        }
-        panel.addView(
-            TextView(context).apply {
-                text = "Open QR links with"
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                setPadding(0, 0, 0, dp(context, 10))
-            }
-        )
-        listOf(
-            QrUrlLaunch.CHROME to "Chrome",
-            QrUrlLaunch.DEFAULT to "Default browser",
-            QrUrlLaunch.ASK to "Ask each time"
-        ).forEach { (mode, label) ->
-            panel.addView(
-                TextView(context).apply {
-                    text = if (mode == current) "✓  $label" else label
-                    textSize = 16f
-                    setTextColor(Color.WHITE)
-                    setPadding(0, dp(context, 10), 0, dp(context, 10))
-                    setOnClickListener {
-                        QrStore.setUrlLaunch(context, mode)
-                        hidePicker()
-                    }
-                }
-            )
-        }
-        panel.addView(
-            TextView(context).apply {
-                text = "Close"
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(context, 12), 0, 0)
-                setOnClickListener { hidePicker() }
-            }
-        )
-        val root = FrameLayout(context).apply {
-            setBackgroundColor(Color.parseColor("#66000000"))
-            setOnClickListener { hidePicker() }
-            addView(
-                panel,
-                FrameLayout.LayoutParams(
-                    (context.resources.displayMetrics.widthPixels * 0.78f).toInt(),
-                    FrameLayout.LayoutParams.WRAP_CONTENT
-                ).apply { gravity = Gravity.CENTER }
-            )
-        }
-        wm.addView(
-            root,
-            overlayParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                Gravity.TOP or Gravity.START,
-                focusable = true
-            )
-        )
-        pickerView = root
-    }
-
     private fun toggleRow(
         context: Context,
         label: String,
@@ -1428,6 +1462,29 @@ object OverlayHost {
                 hidePanels()
                 mainHandler.postDelayed({ DrawerActions.openScreenRecorder(context) }, 180)
             },
+            DrawerActionId.VOICE to ActionTile(
+                "🎙",
+                "Voice",
+                onLongPress = {
+                    hidePanels()
+                    mainHandler.postDelayed({ DrawerActions.openVoiceNotes(context) }, 180)
+                }
+            ) {
+                hidePanels()
+                mainHandler.postDelayed({ DrawerActions.openVoiceRecorder(context, autoStart = true) }, 180)
+            },
+            DrawerActionId.STICKY to ActionTile("▤", "Sticky") {
+                hidePanels()
+                mainHandler.postDelayed({ StickyNoteHost.show(context) }, 180)
+            },
+            DrawerActionId.BOARDS to ActionTile("B", "Boards") {
+                hidePanels()
+                mainHandler.postDelayed({
+                    if (!DrawerActions.launchPackage(context, "com.aistudio.boards.kxmrvq")) {
+                        DrawerActions.toast(context, "Boards is not installed")
+                    }
+                }, 180)
+            },
             DrawerActionId.TEXT_PICK to ActionTile("T", "Text Pick") {
                 hidePanels()
                 mainHandler.postDelayed({ showTextPicker() }, 180)
@@ -1462,8 +1519,7 @@ object OverlayHost {
                 onTap = {
                     hidePanels()
                     DrawerActions.openQrScanner(context)
-                },
-                onLongPress = { showQrLaunchPicker() }
+                }
             ),
             DrawerActionId.KEITH to ActionTile("K", "Keith") { launchPackage("com.keith.app") }
         ).mapKeys { it.key.name }
@@ -1500,7 +1556,7 @@ object OverlayHost {
 
     private fun drawerTiles(context: Context, surface: DrawerHome): List<ActionTile> {
         val tiles = actionTileMap(context) + toggleTileMap(context)
-        return DrawerItems.visibleOn(context, surface).mapNotNull { tiles[it] }
+        return DrawerItems.visibleOn(context, surface).mapNotNull { id -> tiles[id]?.copy(id = id) }
     }
 
     private fun overlayParams(
@@ -1537,6 +1593,7 @@ object OverlayHost {
         val label: String,
         val onLongPress: (() -> Unit)? = null,
         val iconRes: Int = 0,
+        val id: String = "",
         val onTap: () -> Unit
     )
 
@@ -1606,8 +1663,6 @@ object OverlayHost {
         private var startX = 0f
         private var startY = 0f
         private var downAt = 0L
-        private var opened = false
-        private var scrolling = false
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             if (event.pointerCount > 1) return true
@@ -1616,65 +1671,33 @@ object OverlayHost {
                     startX = event.rawX
                     startY = event.rawY
                     downAt = System.currentTimeMillis()
-                    opened = false
-                    scrolling = false
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - startX
-                    val dy = event.rawY - startY
-                    if (!scrolling && alongEdge(dx, dy) > 28f && alongEdge(dx, dy) > inward(dx, dy)) {
-                        scrolling = true
-                    }
-                    if (entrance.usesGesture && !opened && !scrolling && inward(dx, dy) > 40f) {
-                        opened = true
-                        openTarget()
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    val context = appContext ?: return true
+                    if (DrawerEdgeRules.edgesPaused(context)) return true
                     val dx = event.rawX - startX
                     val dy = event.rawY - startY
                     val held = System.currentTimeMillis() - downAt
-                    val pieLongPress = entrance.target == DrawerTarget.TOOL &&
-                        !opened && !scrolling && held >= 420L &&
-                        kotlin.math.abs(dx) < 24f && kotlin.math.abs(dy) < 24f
-                    if (pieLongPress) {
-                        openPie()
-                    } else if (entrance.usesGesture && !opened && !scrolling && inward(dx, dy) > 28f) {
-                        openTarget()
-                    } else if (
-                        entrance.usesHandle && !opened && !scrolling &&
-                        held < 280L && kotlin.math.abs(dx) < 18f && kotlin.math.abs(dy) < 18f
-                    ) {
-                        openTarget()
-                    }
+                    val gesture = DrawerGestureMaps.classify(entrance.edge, dx, dy, held) ?: return true
+                    if (gesture == EdgeGesture.TAP) DrawerEdgeHaptics.rumble(context)
+                    val action = DrawerGestureMaps.action(context, entrance.edge, entrance.zone, gesture)
+                    runAction(action)
                 }
             }
             return true
         }
 
-        private fun inward(dx: Float, dy: Float): Float {
-            return when (entrance.edge) {
-                DrawerEdge.LEFT -> dx
-                DrawerEdge.RIGHT -> -dx
-                DrawerEdge.TOP -> dy
-                DrawerEdge.BOTTOM -> -dy
-            }
-        }
-
-        private fun alongEdge(dx: Float, dy: Float): Float {
-            return if (entrance.edge == DrawerEdge.LEFT || entrance.edge == DrawerEdge.RIGHT) {
-                kotlin.math.abs(dy)
-            } else {
-                kotlin.math.abs(dx)
-            }
-        }
-
-        private fun openTarget() {
-            when (entrance.target) {
-                DrawerTarget.TOOL -> openDrawer()
-                DrawerTarget.TOGGLE -> mainHandler.post { showToggleDrawer() }
-                DrawerTarget.PIE -> openPie()
-                DrawerTarget.OFF -> Unit
+        private fun runAction(action: EdgeAction) {
+            when (action) {
+                EdgeAction.TOOL -> openDrawer()
+                EdgeAction.TOGGLE -> mainHandler.post { showToggleDrawer() }
+                EdgeAction.PIE -> openPie()
+                EdgeAction.BACK -> DrawerActions.back()
+                EdgeAction.HOME -> DrawerActions.home()
+                EdgeAction.RECENTS -> DrawerActions.recents()
+                EdgeAction.NOTIFICATIONS -> DrawerActions.notifications()
+                EdgeAction.QUICK_SETTINGS -> DrawerActions.quickSettings()
+                EdgeAction.OFF -> Unit
             }
         }
     }

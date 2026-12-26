@@ -10,7 +10,10 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -18,6 +21,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
@@ -198,18 +204,34 @@ object DrawerActions {
     fun forceStopCurrentApp(context: Context, packageName: String?, relaunch: Boolean) {
         val pkg = packageName?.takeIf { ForceStopTarget.isStoppable(it, context.packageName) }
         if (pkg == null) {
-            toast(context, "No current app")
+            confirm(context, "No current app")
             return
         }
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:$pkg")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (!start(context, intent)) {
-            toast(context, "Could not stop app")
+        val starter = DrawerAccessibilityService.instance ?: context
+        if (!openAppDetails(starter, pkg) && starter !== context && !openAppDetails(context, pkg)) {
+            confirm(context, "Could not stop app")
             return
         }
         pollForceStop(context.applicationContext, pkg, relaunch, attempt = 0, clickedStop = false)
+    }
+
+    private fun openAppDetails(context: Context, packageName: String): Boolean {
+        val uri = Uri.fromParts("package", packageName, null)
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val explicit = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = uri
+            setClassName("com.android.settings", "com.android.settings.applications.InstalledAppDetails")
+            putExtra("package", packageName)
+            addFlags(flags)
+        }
+        if (start(context, explicit)) return true
+        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = uri
+            setPackage("com.android.settings")
+            putExtra("package", packageName)
+            addFlags(flags)
+        }
+        return start(context, fallback)
     }
 
     private fun pollForceStop(
@@ -221,29 +243,35 @@ object DrawerActions {
     ) {
         val service = DrawerAccessibilityService.instance
         if (service == null) {
-            toast(context, "Could not stop app")
+            confirm(context, "Could not stop app")
             return
         }
         if (!clickedStop) {
             val enabled = service.viewIdEnabled(FORCE_STOP_BUTTON_ID)
-            if (enabled == true && service.clickViewId(FORCE_STOP_BUTTON_ID)) {
+            val clicked = (enabled != false && service.clickViewId(FORCE_STOP_BUTTON_ID)) ||
+                service.clickClickableLabel("Force stop")
+            if (clicked) {
                 forceStopHandler.postDelayed({
                     pollForceStop(context, packageName, relaunch, attempt + 1, clickedStop = true)
-                }, 220)
+                }, 280)
                 return
             }
             if (enabled == false) {
                 finishForceStop(context, packageName, relaunch, stopped = false)
                 return
             }
-        } else if (service.clickViewId(FORCE_STOP_OK_ID) || service.clickLabeled("OK")) {
+        } else if (
+            service.clickViewId(FORCE_STOP_OK_ID) ||
+            service.clickClickableLabel("OK") ||
+            service.clickClickableLabel("Force stop")
+        ) {
             forceStopHandler.postDelayed({
                 finishForceStop(context, packageName, relaunch, stopped = true)
-            }, 280)
+            }, 450)
             return
         }
-        if (attempt >= 16) {
-            toast(context, "Could not stop app")
+        if (attempt >= 28) {
+            confirm(context, "Could not stop app")
             return
         }
         forceStopHandler.postDelayed({
@@ -259,12 +287,16 @@ object DrawerActions {
     ) {
         if (relaunch) {
             forceStopHandler.postDelayed({
-                if (!launchPackage(context, packageName)) toast(context, "Could not reopen app")
+                if (launchPackage(context, packageName)) {
+                    confirm(context, if (stopped) "App restarted" else "App reopened")
+                } else {
+                    confirm(context, "Could not reopen app")
+                }
             }, 350)
             return
         }
         home()
-        toast(context, if (stopped) "App stopped" else "App already stopped")
+        confirm(context, if (stopped) "App stopped" else "App already stopped")
     }
 
     fun openAiSelect(context: Context) {
@@ -287,6 +319,22 @@ object DrawerActions {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (!start(context, intent)) toast(context, "Could not start Keith recorder")
+    }
+
+    fun openVoiceRecorder(context: Context, autoStart: Boolean = false) {
+        val intent = Intent(context, VoiceRecordActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(VoiceRecordActivity.EXTRA_AUTO_START, autoStart)
+        }
+        if (!start(context, intent)) toast(context, "Could not open Keith voice recorder")
+    }
+
+    fun openVoiceNotes(context: Context, highlightId: String? = null) {
+        val intent = Intent(context, VoiceNotesActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (!highlightId.isNullOrBlank()) putExtra(VoiceNotesActivity.EXTRA_HIGHLIGHT_ID, highlightId)
+        }
+        if (!start(context, intent)) toast(context, "Could not open Keith voice notes")
     }
 
     fun openQrScanner(context: Context) {
@@ -484,9 +532,68 @@ object DrawerActions {
         Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
     }
 
+    fun confirm(context: Context, message: String) {
+        val app = context.applicationContext
+        forceStopHandler.post { showConfirm(app, message) }
+    }
+
+    private fun showConfirm(context: Context, message: String) {
+        hideConfirm(context)
+        if (!DrawerStatus.canDrawOverlays(context)) {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            return
+        }
+        val density = context.resources.displayMetrics.density
+        val banner = TextView(context).apply {
+            text = message
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding((28 * density).toInt(), (18 * density).toInt(), (28 * density).toInt(), (18 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F21C1C1E"))
+                cornerRadius = 28 * density
+            }
+            setOnClickListener { hideConfirm(context) }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        runCatching { wm.addView(banner, params) }
+            .onSuccess {
+                confirmView = banner
+                val hide = Runnable { hideConfirm(context) }
+                confirmHide = hide
+                forceStopHandler.postDelayed(hide, CONFIRM_MS)
+            }
+            .onFailure {
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun hideConfirm(context: Context) {
+        confirmHide?.let { forceStopHandler.removeCallbacks(it) }
+        confirmHide = null
+        val view = confirmView ?: return
+        confirmView = null
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        runCatching { wm.removeView(view) }
+    }
+
     internal const val LENS_PACKAGE = "com.google.ar.lens"
     internal const val LENS_ACTIVITY = "com.google.vr.apps.ornament.app.lens.LensLauncherActivity"
     private const val FORCE_STOP_BUTTON_ID = "com.android.settings:id/forcestop_button"
     private const val FORCE_STOP_OK_ID = "android:id/button1"
     private val forceStopHandler = Handler(Looper.getMainLooper())
+    private const val CONFIRM_MS = 4500L
+    private var confirmView: TextView? = null
+    private var confirmHide: Runnable? = null
 }

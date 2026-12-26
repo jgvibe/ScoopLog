@@ -13,6 +13,14 @@ class RecorderLaunchTest {
     }
 
     @Test
+    fun keithVoiceNotesLandInRecordingsKeith() {
+        assertEquals("Recordings/Keith", VoiceRecordService.RECORD_RELATIVE_PATH)
+        assertEquals("keith-voice-123.m4a", VoiceRecordService.recordFileName(123))
+        assertTrue(VoiceRecordService.recordFileName(123).endsWith(".m4a"))
+        assertEquals("1:05", VoiceRecordService.formatElapsed(65_000))
+    }
+
+    @Test
     fun recorderUsesEvenFrameSize() {
         assertEquals(1440, ScreenRecordService.even(1440))
         assertEquals(3120, ScreenRecordService.even(3120))

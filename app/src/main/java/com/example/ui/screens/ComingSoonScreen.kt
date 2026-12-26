@@ -22,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +58,8 @@ fun ComingSoonScreen(
     var drawerEnabled by remember { mutableStateOf(DrawerStatus.isEnabled(context)) }
     var drawerRunning by remember { mutableStateOf(OverlayHost.isRunning()) }
     var itemsDrawer by remember { mutableStateOf<DrawerHome?>(null) }
+    var rearrangeOpen by remember { mutableStateOf(false) }
+    var edgePage by remember { mutableStateOf<EdgeSettingsPage?>(null) }
 
     fun refresh() {
         overlayGranted = DrawerStatus.canDrawOverlays(context)
@@ -80,8 +81,12 @@ fun ComingSoonScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = itemsDrawer != null) {
-        itemsDrawer = null
+    BackHandler(enabled = itemsDrawer != null || edgePage != null || rearrangeOpen) {
+        when {
+            edgePage != null -> edgePage = null
+            rearrangeOpen -> rearrangeOpen = false
+            else -> itemsDrawer = null
+        }
     }
 
     val openDrawer = itemsDrawer
@@ -90,6 +95,24 @@ fun ComingSoonScreen(
             home = openDrawer,
             onBack = { itemsDrawer = null },
             modifier = modifier.testTag("drawer_items_page")
+        )
+        return
+    }
+
+    if (rearrangeOpen) {
+        DrawerRearrangePage(
+            onBack = { rearrangeOpen = false },
+            modifier = modifier.testTag("drawer_rearrange_page")
+        )
+        return
+    }
+
+    val openEdge = edgePage
+    if (openEdge != null) {
+        EdgeSettingsHost(
+            page = openEdge,
+            onBack = { edgePage = null },
+            modifier = modifier.testTag("edge_settings_page")
         )
         return
     }
@@ -132,46 +155,6 @@ fun ComingSoonScreen(
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = stringResource(R.string.nav_settings)
-                    )
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(28.dp),
-                border = cardHairlineBorder(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.drawer_enabled_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.drawer_enabled_sub),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = drawerEnabled,
-                        onCheckedChange = { enabled ->
-                            OverlayHost.setEnabled(context, enabled)
-                            refresh()
-                        },
-                        modifier = Modifier.testTag("drawer_enabled_switch")
                     )
                 }
             }
@@ -265,7 +248,18 @@ fun ComingSoonScreen(
             }
         }
 
-        item { DrawerSettingsCards(onOpenDrawerItems = { itemsDrawer = it }) }
+        item {
+            DrawerSettingsCards(
+                drawerEnabled = drawerEnabled,
+                onDrawerEnabledChange = { enabled ->
+                    OverlayHost.setEnabled(context, enabled)
+                    refresh()
+                },
+                onOpenDrawerItems = { itemsDrawer = it },
+                onOpenRearrange = { rearrangeOpen = true },
+                onOpenEdgePage = { edgePage = it }
+            )
+        }
 
         item {
             Button(

@@ -43,6 +43,20 @@ class DrawerCatalogTest {
         assertTrue(DrawerActionId.SCREENSHOT in visible)
         assertTrue(DrawerActionId.SNIP in visible)
         assertTrue(DrawerActionId.QR in visible)
+        assertTrue(DrawerActionId.VOICE in visible)
+        assertTrue(DrawerActionId.VOICE.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
+        assertFalse(DrawerActionId.VOICE.name in DrawerItems.visibleOn(context, DrawerHome.TOGGLE))
+        assertFalse(DrawerCatalog.specs.any { it.label == "Voice notes" })
+        assertEquals(
+            DrawerItems.visibleOn(context, DrawerHome.TOOL),
+            OverlayHost.previewPills(context, DrawerHome.TOOL).map { it.id }
+        )
+        assertTrue(DrawerActionId.STICKY in visible)
+        assertTrue(DrawerActionId.STICKY.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
+        assertFalse(DrawerActionId.STICKY.name in DrawerItems.visibleOn(context, DrawerHome.TOGGLE))
+        assertTrue(DrawerActionId.BOARDS in visible)
+        assertTrue(DrawerActionId.BOARDS.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
+        assertFalse(DrawerActionId.BOARDS.name in DrawerItems.visibleOn(context, DrawerHome.TOGGLE))
         assertFalse(DrawerActionId.FORCE_STOP in visible)
         assertFalse(DrawerActionId.RESTART in visible)
         assertFalse(DrawerCatalog.specs.any { it.label == "Song Search" })

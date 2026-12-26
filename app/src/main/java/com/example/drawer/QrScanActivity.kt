@@ -754,10 +754,12 @@ private fun SettingsPane(onBack: () -> Unit) {
     var batch by remember { mutableStateOf(QrStore.batch(context)) }
     var allCodes by remember { mutableStateOf(QrStore.allCodes(context)) }
     var strip by remember { mutableStateOf(QrStore.stripTrackers(context)) }
+    var urlLaunch by remember { mutableStateOf(QrStore.urlLaunch(context)) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0B0C))
+            .verticalScroll(rememberScrollState())
             .padding(24.dp)
     ) {
         Text("QR settings", color = Color.White, style = MaterialTheme.typography.headlineSmall)
@@ -781,6 +783,26 @@ private fun SettingsPane(onBack: () -> Unit) {
         SettingRow("Strip trackers", strip) {
             strip = it
             QrStore.setStripTrackers(context, it)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Open QR links with", color = Color.White, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        listOf(
+            QrUrlLaunch.CHROME to "Chrome",
+            QrUrlLaunch.DEFAULT to "Default browser",
+            QrUrlLaunch.ASK to "Ask each time"
+        ).forEach { (mode, label) ->
+            Text(
+                text = if (mode == urlLaunch) "✓  $label" else label,
+                color = Color.White,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        urlLaunch = mode
+                        QrStore.setUrlLaunch(context, mode)
+                    }
+                    .padding(vertical = 10.dp)
+            )
         }
         Spacer(Modifier.height(16.dp))
         OutlinedButton(onClick = onBack) { Text("Back") }

@@ -33,11 +33,14 @@ class DrawerEntrancesTest {
         assertEquals(DrawerTarget.OFF, DrawerEntrances.get(context, DrawerEdge.BOTTOM, DrawerZone.START).target)
         assertTrue(DrawerEntrances.peekEnabled(context))
         DrawerEdge.entries.forEach { edge ->
-            assertEquals(3, DrawerZone.entries.size)
-            DrawerZone.entries.forEach { zone ->
+            val zones = DrawerEdgeLayout.zonesFor(edge)
+            assertEquals(if (edge == DrawerEdge.LEFT || edge == DrawerEdge.RIGHT) 4 else 3, zones.size)
+            zones.forEach { zone ->
                 DrawerEntrances.get(context, edge, zone)
             }
         }
+        assertFalse(DrawerGestureMaps.active(context, DrawerEdge.LEFT, DrawerZone.SIDE2))
+        assertFalse(DrawerGestureMaps.active(context, DrawerEdge.RIGHT, DrawerZone.SIDE2))
     }
 
     @Test
@@ -88,5 +91,46 @@ class DrawerEntrancesTest {
         DrawerItems.moveOn(context, DrawerActionId.SCREENSHOT.name, -1, DrawerHome.TOOL)
         val moved = DrawerItems.itemsOn(context, DrawerHome.TOOL)
         assertTrue(moved.indexOf(DrawerActionId.SCREENSHOT.name) < moved.indexOf(DrawerActionId.SNIP.name))
+    }
+
+    @Test
+    fun toggledOffPillClosesUpAndReturnsAtTheEnd() {
+        val before = DrawerItems.visibleOn(context, DrawerHome.TOOL)
+        assertTrue(DrawerActionId.SCREENSHOT.name in before)
+        DrawerItems.setEnabled(context, DrawerActionId.SCREENSHOT.name, false)
+        val hidden = DrawerItems.visibleOn(context, DrawerHome.TOOL)
+        assertFalse(DrawerActionId.SCREENSHOT.name in hidden)
+        assertEquals(before.size - 1, hidden.size)
+        assertEquals(before.filterNot { it == DrawerActionId.SCREENSHOT.name }, hidden)
+        DrawerItems.setEnabled(context, DrawerActionId.SCREENSHOT.name, true)
+        val restored = DrawerItems.visibleOn(context, DrawerHome.TOOL)
+        assertEquals(DrawerActionId.SCREENSHOT.name, restored.last())
+    }
+
+    @Test
+    fun holdMovePlacesPillOnTheTargetSpot() {
+        context.getSharedPreferences("keith_drawer", Context.MODE_PRIVATE)
+            .edit()
+            .putString("item_order", DrawerItems.order(context).joinToString(","))
+            .commit()
+        DrawerItems.moveVisibleTo(
+            context,
+            DrawerActionId.SNIP.name,
+            DrawerActionId.AI_SELECT.name,
+            DrawerHome.TOOL
+        )
+        val visible = DrawerItems.visibleOn(context, DrawerHome.TOOL)
+        assertEquals(DrawerActionId.SNIP.name, visible.first())
+        assertEquals(DrawerActionId.AI_SELECT.name, visible[1])
+        DrawerItems.moveVisibleTo(
+            context,
+            DrawerActionId.SNIP.name,
+            DrawerActionId.SCREENSHOT.name,
+            DrawerHome.TOOL
+        )
+        val shifted = DrawerItems.visibleOn(context, DrawerHome.TOOL)
+        assertEquals(DrawerActionId.AI_SELECT.name, shifted.first())
+        assertEquals(DrawerActionId.SCREENSHOT.name, shifted[1])
+        assertEquals(DrawerActionId.SNIP.name, shifted[2])
     }
 }

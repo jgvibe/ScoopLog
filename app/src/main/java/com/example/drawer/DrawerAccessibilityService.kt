@@ -27,7 +27,10 @@ class DrawerAccessibilityService : AccessibilityService() {
         DrawerActions.pasteText(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val keyboard = windows?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
+        OverlayHost.noteForeground(foregroundPackage(), keyboard)
+    }
 
     override fun onInterrupt() = Unit
 
@@ -101,6 +104,14 @@ class DrawerAccessibilityService : AccessibilityService() {
         return false
     }
 
+    fun clickClickableLabel(label: String): Boolean {
+        val roots = accessibilityRoots()
+        for (root in roots) {
+            if (clickClickableLabel(root, label)) return true
+        }
+        return false
+    }
+
     fun tapLabeled(label: String): Boolean {
         val roots = accessibilityRoots()
         for (root in roots) {
@@ -144,6 +155,24 @@ class DrawerAccessibilityService : AccessibilityService() {
             if (found != null) return found
         }
         return null
+    }
+
+    private fun clickClickableLabel(node: AccessibilityNodeInfo, label: String): Boolean {
+        val text = sequenceOf(node.text, node.contentDescription)
+            .mapNotNull { it?.toString()?.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+        if (node.isClickable && node.isEnabled && text.equals(label, ignoreCase = true)) {
+            if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (tapBounds(bounds)) return true
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (clickClickableLabel(child, label)) return true
+        }
+        return false
     }
 
     private fun clickLabeled(node: AccessibilityNodeInfo, label: String): Boolean {

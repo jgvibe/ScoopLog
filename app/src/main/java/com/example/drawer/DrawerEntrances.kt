@@ -4,7 +4,7 @@ import android.content.Context
 
 enum class DrawerEdge { LEFT, RIGHT, TOP, BOTTOM }
 
-enum class DrawerZone { START, MIDDLE, END }
+enum class DrawerZone { START, MIDDLE, END, SIDE2 }
 
 enum class DrawerTarget { OFF, TOOL, TOGGLE, PIE }
 
@@ -29,11 +29,12 @@ object DrawerEntrances {
     fun all(context: Context): List<DrawerEntrance> {
         ensureReady(context)
         return DrawerEdge.entries.flatMap { edge ->
-            DrawerZone.entries.map { zone -> read(context, edge, zone) }
+            DrawerEdgeLayout.zonesFor(edge).map { zone -> read(context, edge, zone) }
         }
     }
 
-    fun enabled(context: Context): List<DrawerEntrance> = all(context).filter { it.enabled }
+    fun enabled(context: Context): List<DrawerEntrance> =
+        all(context).filter { DrawerGestureMaps.active(context, it.edge, it.zone) }
 
     fun get(context: Context, edge: DrawerEdge, zone: DrawerZone): DrawerEntrance {
         ensureReady(context)
@@ -45,6 +46,7 @@ object DrawerEntrances {
         prefs(context).edit()
             .putString(key(entrance.edge, entrance.zone), encode(entrance))
             .apply()
+        DrawerGestureMaps.applyLegacy(context, entrance)
     }
 
     fun peekEnabled(context: Context): Boolean {
@@ -65,13 +67,15 @@ object DrawerEntrances {
         editor.putBoolean(KEY_READY, true)
         editor.apply()
         DrawerCatalog.setHandleZone(context, DrawerHandleZone.FULL)
+        DrawerEdgeLayout.reset(context)
+        DrawerGestureMaps.reset(context)
     }
 
     fun safeDefaults(): List<DrawerEntrance> {
         return DrawerEdge.entries.flatMap { edge ->
-            DrawerZone.entries.map { zone ->
+            DrawerEdgeLayout.zonesFor(edge).map { zone ->
                 when {
-                    edge == DrawerEdge.LEFT -> DrawerEntrance(
+                    edge == DrawerEdge.LEFT && zone != DrawerZone.SIDE2 -> DrawerEntrance(
                         edge,
                         zone,
                         DrawerTarget.TOOL,
@@ -100,6 +104,9 @@ object DrawerEntrances {
 
     private fun read(context: Context, edge: DrawerEdge, zone: DrawerZone): DrawerEntrance {
         val raw = prefs(context).getString(key(edge, zone), null)
+        if (zone == DrawerZone.SIDE2 && edge != DrawerEdge.LEFT && edge != DrawerEdge.RIGHT) {
+            return DrawerEntrance(edge, zone, DrawerTarget.OFF, DrawerOpenMethod.BOTH)
+        }
         return decode(edge, zone, raw) ?: safeDefaults().first { it.edge == edge && it.zone == zone }
     }
 

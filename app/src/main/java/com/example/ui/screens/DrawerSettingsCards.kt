@@ -3,8 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +16,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,45 +26,72 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.drawer.CaptureKind
 import com.example.drawer.CaptureStore
-import com.example.drawer.DrawerCatalog
 import com.example.drawer.DrawerEdge
 import com.example.drawer.DrawerEntrances
 import com.example.drawer.DrawerHome
 import com.example.drawer.DrawerItems
-import com.example.drawer.DrawerOpenMethod
 import com.example.drawer.DrawerPlacement
-import com.example.drawer.DrawerTarget
-import com.example.drawer.DrawerZone
 import com.example.drawer.OverlayHost
 import com.example.ui.components.cardHairlineBorder
 
 @Composable
-fun DrawerSettingsCards(onOpenDrawerItems: (DrawerHome) -> Unit) {
+fun DrawerSettingsCards(
+    drawerEnabled: Boolean,
+    onDrawerEnabledChange: (Boolean) -> Unit,
+    onOpenDrawerItems: (DrawerHome) -> Unit,
+    onOpenRearrange: () -> Unit,
+    onOpenEdgePage: (EdgeSettingsPage) -> Unit
+) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    var selectedEdge by remember { mutableStateOf(DrawerEdge.LEFT) }
-    var selectedZone by remember { mutableStateOf(DrawerZone.MIDDLE) }
     fun bump() {
         tick += 1
         OverlayHost.reloadHandle()
     }
     tick
-    val entrance = DrawerEntrances.get(context, selectedEdge, selectedZone)
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsCard(title = "Drawers") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.drawer_enabled_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.drawer_enabled_sub),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = drawerEnabled,
+                    onCheckedChange = onDrawerEnabledChange,
+                    modifier = Modifier.testTag("drawer_enabled_switch")
+                )
+            }
             Text(
                 text = "Drawer 1 and Drawer 2. Either one can hold any mix of tiles. Turn peek on to switch between them, or turn peek off to keep them separate.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp)
             )
             ToggleLine(
                 label = "Peek handle",
@@ -78,9 +102,9 @@ fun DrawerSettingsCards(onOpenDrawerItems: (DrawerHome) -> Unit) {
             }
         }
 
-        SettingsCard(title = "Entrances") {
+        SettingsCard(title = "Edges") {
             Text(
-                text = "Safe setup opens Drawer 1 from the left edge and Drawer 2 from the right middle. Any zone can be turned off or moved, including the edges One Hand Control avoided.",
+                text = "Each edge has its own layout page. Safe setup opens Drawer 1 from the left edge and Drawer 2 from the right middle.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -88,54 +112,26 @@ fun DrawerSettingsCards(onOpenDrawerItems: (DrawerHome) -> Unit) {
                 DrawerEntrances.restoreSafeSetup(context)
                 bump()
             }) { Text("Restore safe setup") }
-            ChipRow {
-                DrawerEdge.entries.forEach { edge ->
-                    FilterChip(
-                        selected = selectedEdge == edge,
-                        onClick = { selectedEdge = edge },
-                        label = { Text(edge.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                    )
-                }
+            DrawerEntranceRow("Left edge", "Upper, middle, lower, and Left Edge 2") {
+                onOpenEdgePage(EdgeSettingsPage.Edge(DrawerEdge.LEFT))
             }
-            ChipRow {
-                DrawerZone.entries.forEach { zone ->
-                    FilterChip(
-                        selected = selectedZone == zone,
-                        onClick = { selectedZone = zone },
-                        label = { Text(zoneLabel(selectedEdge, zone)) }
-                    )
-                }
+            DrawerEntranceRow("Right edge", "Upper, middle, lower, and Right Edge 2") {
+                onOpenEdgePage(EdgeSettingsPage.Edge(DrawerEdge.RIGHT))
             }
-            ChipRow {
-                DrawerTarget.entries.forEach { target ->
-                    FilterChip(
-                        selected = entrance.target == target,
-                        onClick = {
-                            DrawerEntrances.set(context, entrance.copy(target = target))
-                            bump()
-                        },
-                        label = { Text(targetLabel(target)) }
-                    )
-                }
+            DrawerEntranceRow("Top edge", "Position, thickness, length, and gestures") {
+                onOpenEdgePage(EdgeSettingsPage.Edge(DrawerEdge.TOP))
             }
-            ChipRow {
-                DrawerOpenMethod.entries.forEach { method ->
-                    FilterChip(
-                        selected = entrance.method == method,
-                        onClick = {
-                            DrawerEntrances.set(context, entrance.copy(method = method))
-                            bump()
-                        },
-                        label = { Text(method.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                    )
-                }
+            DrawerEntranceRow("Bottom edge", "Position, thickness, length, and gestures") {
+                onOpenEdgePage(EdgeSettingsPage.Edge(DrawerEdge.BOTTOM))
             }
-            ToggleLine(
-                label = "Wide handle",
-                checked = DrawerCatalog.handleWide(context)
-            ) {
-                DrawerCatalog.setHandleWide(context, it)
-                bump()
+            DrawerEntranceRow("Edge markers", "Show or hide markers, and pick a color") {
+                onOpenEdgePage(EdgeSettingsPage.Markers)
+            }
+            DrawerEntranceRow("Edge haptics", "How strong the rumble is when an edge zone or drawer tile is tapped") {
+                onOpenEdgePage(EdgeSettingsPage.Haptics)
+            }
+            DrawerEntranceRow("Pause and keyboard", "Pause on lock, home, or apps, and keyboard rules") {
+                onOpenEdgePage(EdgeSettingsPage.Rules)
             }
         }
 
@@ -157,6 +153,11 @@ fun DrawerSettingsCards(onOpenDrawerItems: (DrawerHome) -> Unit) {
                 title = "Drawer 2",
                 subtitle = "Items on Drawer 2",
                 onClick = { onOpenDrawerItems(DrawerHome.TOGGLE) }
+            )
+            DrawerEntranceRow(
+                title = "Rearrange pills",
+                subtitle = "Move pills on a live mini drawer",
+                onClick = onOpenRearrange
             )
         }
     }
@@ -252,7 +253,7 @@ fun DrawerItemsSettingsPage(
 }
 
 @Composable
-private fun DrawerEntranceRow(title: String, subtitle: String, onClick: () -> Unit) {
+internal fun DrawerEntranceRow(title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -273,41 +274,6 @@ private fun DrawerEntranceRow(title: String, subtitle: String, onClick: () -> Un
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChipRow(content: @Composable () -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 10.dp)
-    ) {
-        content()
-    }
-}
-
-private fun zoneLabel(edge: DrawerEdge, zone: DrawerZone): String {
-    return when (edge) {
-        DrawerEdge.LEFT, DrawerEdge.RIGHT -> when (zone) {
-            DrawerZone.START -> "Upper"
-            DrawerZone.MIDDLE -> "Middle"
-            DrawerZone.END -> "Lower"
-        }
-        DrawerEdge.TOP, DrawerEdge.BOTTOM -> when (zone) {
-            DrawerZone.START -> "Left"
-            DrawerZone.MIDDLE -> "Middle"
-            DrawerZone.END -> "Right"
-        }
-    }
-}
-
-private fun targetLabel(target: DrawerTarget): String {
-    return when (target) {
-        DrawerTarget.OFF -> "Off"
-        DrawerTarget.TOOL -> "Drawer 1"
-        DrawerTarget.TOGGLE -> "Drawer 2"
-        DrawerTarget.PIE -> "Pie"
-    }
-}
 
 private fun homeLabel(home: DrawerHome): String {
     return when (home) {
@@ -347,7 +313,7 @@ private fun CaptureCard(title: String, kind: CaptureKind, onChanged: () -> Unit)
 }
 
 @Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+internal fun SettingsCard(title: String, content: @Composable () -> Unit) {
     Card(
         shape = RoundedCornerShape(28.dp),
         border = cardHairlineBorder(),
@@ -366,7 +332,7 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ToggleLine(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun ToggleLine(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

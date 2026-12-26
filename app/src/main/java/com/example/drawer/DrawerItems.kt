@@ -56,8 +56,10 @@ object DrawerItems {
     }
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
+        val wasOn = isEnabled(context, id)
         actionId(id)?.let { DrawerCatalog.setEnabled(context, it, enabled) }
         toggleId(id)?.let { DrawerToggles.setEnabled(context, it, enabled) }
+        if (enabled && !wasOn) moveToEnd(context, id)
     }
 
     fun move(context: Context, id: String, delta: Int) {
@@ -78,6 +80,30 @@ object DrawerItems {
         return order(context).filter { id ->
             DrawerPlacement.showsOn(context, id, surface, spec(id).defaultHome)
         }
+    }
+
+    fun moveVisibleTo(context: Context, id: String, targetId: String, surface: DrawerHome) {
+        if (id == targetId) return
+        val visible = visibleOn(context, surface)
+        if (id !in visible || targetId !in visible) return
+        val nextVisible = visible.toMutableList()
+        val from = nextVisible.indexOf(id)
+        val to = nextVisible.indexOf(targetId)
+        if (from < 0 || to < 0) return
+        nextVisible.removeAt(from)
+        nextVisible.add(to.coerceAtMost(nextVisible.size), id)
+        val remaining = nextVisible.toMutableList()
+        val next = order(context).map { item ->
+            if (item in nextVisible) remaining.removeAt(0) else item
+        }
+        prefs(context).edit().putString(KEY_ORDER, next.joinToString(",")).apply()
+    }
+
+    fun moveToEnd(context: Context, id: String) {
+        val next = order(context).toMutableList()
+        if (!next.remove(id)) return
+        next.add(id)
+        prefs(context).edit().putString(KEY_ORDER, next.joinToString(",")).apply()
     }
 
     fun moveOn(context: Context, id: String, delta: Int, surface: DrawerHome) {
