@@ -24,13 +24,13 @@ object DrawerToggles {
     private const val KEY_OFF = "toggle_off"
 
     val specs = listOf(
-        DrawerToggleSpec(DrawerToggleId.FLASHLIGHT, "Flashlight", true),
-        DrawerToggleSpec(DrawerToggleId.BRIGHTNESS, "Brightness", true),
-        DrawerToggleSpec(DrawerToggleId.KEEP_AWAKE, "Keep awake", true),
-        DrawerToggleSpec(DrawerToggleId.VOLUME, "Volume", true),
-        DrawerToggleSpec(DrawerToggleId.WIFI, "Wi-Fi", true),
-        DrawerToggleSpec(DrawerToggleId.BLUETOOTH, "Bluetooth", true),
-        DrawerToggleSpec(DrawerToggleId.DND, "Do not disturb", true)
+        DrawerToggleSpec(DrawerToggleId.FLASHLIGHT, "Flashlight", false),
+        DrawerToggleSpec(DrawerToggleId.BRIGHTNESS, "Brightness", false),
+        DrawerToggleSpec(DrawerToggleId.KEEP_AWAKE, "Keep awake", false),
+        DrawerToggleSpec(DrawerToggleId.VOLUME, "Volume", false),
+        DrawerToggleSpec(DrawerToggleId.WIFI, "Wi-Fi", false),
+        DrawerToggleSpec(DrawerToggleId.BLUETOOTH, "Bluetooth", false),
+        DrawerToggleSpec(DrawerToggleId.DND, "Do not disturb", false)
     )
 
     fun spec(id: DrawerToggleId): DrawerToggleSpec = specs.first { it.id == id }
@@ -45,11 +45,13 @@ object DrawerToggles {
     }
 
     fun isEnabled(context: Context, id: DrawerToggleId): Boolean {
+        DrawerCatalog.applyRevisedDefaults(context)
         val off = offSet(context)
         return if (off == null) spec(id).defaultOn else id.name !in off
     }
 
     fun setEnabled(context: Context, id: DrawerToggleId, enabled: Boolean) {
+        DrawerCatalog.applyRevisedDefaults(context)
         val off = (offSet(context) ?: specs.filterNot { it.defaultOn }.map { it.id.name }.toSet()).toMutableSet()
         if (enabled) off.remove(id.name) else off.add(id.name)
         prefs(context).edit().putString(KEY_OFF, off.joinToString(",")).apply()
