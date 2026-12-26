@@ -36,25 +36,25 @@ object DrawerCatalog {
     private const val KEY_ZONE = "handle_zone"
     private const val KEY_WIDE = "handle_wide"
     private const val KEY_DEFAULTS_REV = "action_defaults_rev"
-    private const val DEFAULTS_REV = 2
+    private const val DEFAULTS_REV = 3
 
     val specs = listOf(
-        DrawerActionSpec(DrawerActionId.AI_SELECT, "AI Select", true),
-        DrawerActionSpec(DrawerActionId.SCREENSHOT, "Screenshot", true),
-        DrawerActionSpec(DrawerActionId.SNIP, "Snip", true),
-        DrawerActionSpec(DrawerActionId.RECORDER, "Recorder", true),
-        DrawerActionSpec(DrawerActionId.VOICE, "Voice Recorder", true),
-        DrawerActionSpec(DrawerActionId.STICKY, "Sticky Notes", true),
-        DrawerActionSpec(DrawerActionId.BOARDS, "Boards", true),
-        DrawerActionSpec(DrawerActionId.TEXT_PICK, "Text Pick", true),
-        DrawerActionSpec(DrawerActionId.FORCE_STOP, "Force Stop", true),
-        DrawerActionSpec(DrawerActionId.RESTART, "Restart App", true),
-        DrawerActionSpec(DrawerActionId.ROTATE, "Rotate", true),
-        DrawerActionSpec(DrawerActionId.COLOR, "Color Picker", true),
-        DrawerActionSpec(DrawerActionId.LENS, "Lens", true),
-        DrawerActionSpec(DrawerActionId.QR, "QR", true),
-        DrawerActionSpec(DrawerActionId.KEITH, "Keith", true),
-        DrawerActionSpec(DrawerActionId.POMODORO, "Pomodoro", true)
+        DrawerActionSpec(DrawerActionId.AI_SELECT, "AI Select", false),
+        DrawerActionSpec(DrawerActionId.SCREENSHOT, "Screenshot", false),
+        DrawerActionSpec(DrawerActionId.SNIP, "Snip", false),
+        DrawerActionSpec(DrawerActionId.RECORDER, "Recorder", false),
+        DrawerActionSpec(DrawerActionId.VOICE, "Voice Recorder", false),
+        DrawerActionSpec(DrawerActionId.STICKY, "Sticky Notes", false),
+        DrawerActionSpec(DrawerActionId.BOARDS, "Boards", false),
+        DrawerActionSpec(DrawerActionId.TEXT_PICK, "Text Pick", false),
+        DrawerActionSpec(DrawerActionId.FORCE_STOP, "Force Stop", false),
+        DrawerActionSpec(DrawerActionId.RESTART, "Restart App", false),
+        DrawerActionSpec(DrawerActionId.ROTATE, "Rotate", false),
+        DrawerActionSpec(DrawerActionId.COLOR, "Color Picker", false),
+        DrawerActionSpec(DrawerActionId.LENS, "Lens", false),
+        DrawerActionSpec(DrawerActionId.QR, "QR", false),
+        DrawerActionSpec(DrawerActionId.KEITH, "Keith", false),
+        DrawerActionSpec(DrawerActionId.POMODORO, "Pomodoro", false)
     )
 
     fun spec(id: DrawerActionId): DrawerActionSpec = specs.first { it.id == id }
@@ -109,19 +109,14 @@ object DrawerCatalog {
         prefs(context).edit().putBoolean(KEY_WIDE, wide).apply()
     }
 
-    private fun applyRevisedDefaults(context: Context) {
+    internal fun applyRevisedDefaults(context: Context) {
         val store = prefs(context)
         if (store.getInt(KEY_DEFAULTS_REV, 1) >= DEFAULTS_REV) return
-        val editor = store.edit().putInt(KEY_DEFAULTS_REV, DEFAULTS_REV)
-        val raw = store.getString(KEY_OFF, null)
-        if (raw != null) {
-            val next = raw.split(",").filter { it.isNotBlank() }.toMutableSet()
-            next.remove(DrawerActionId.FORCE_STOP.name)
-            next.remove(DrawerActionId.RESTART.name)
-            next.remove(DrawerActionId.POMODORO.name)
-            editor.putString(KEY_OFF, next.joinToString(","))
-        }
-        editor.apply()
+        store.edit()
+            .putInt(KEY_DEFAULTS_REV, DEFAULTS_REV)
+            .putString(KEY_OFF, specs.joinToString(",") { it.id.name })
+            .putString("toggle_off", DrawerToggles.specs.joinToString(",") { it.id.name })
+            .apply()
     }
 
     private fun offSet(context: Context): Set<String>? {

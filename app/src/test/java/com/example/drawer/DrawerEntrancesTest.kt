@@ -64,6 +64,9 @@ class DrawerEntrancesTest {
 
     @Test
     fun itemsCanGoOnEitherDrawerOrBoth() {
+        DrawerItems.setEnabled(context, DrawerActionId.SCREENSHOT.name, true)
+        DrawerItems.setEnabled(context, DrawerToggleId.FLASHLIGHT.name, true)
+        DrawerItems.setEnabled(context, DrawerActionId.ROTATE.name, true)
         assertTrue(DrawerActionId.SCREENSHOT.name in DrawerItems.visibleOn(context, DrawerHome.TOOL))
         assertFalse(DrawerActionId.SCREENSHOT.name in DrawerItems.visibleOn(context, DrawerHome.TOGGLE))
         DrawerPlacement.setHome(context, DrawerActionId.SCREENSHOT.name, DrawerHome.TOGGLE)
@@ -95,6 +98,7 @@ class DrawerEntrancesTest {
 
     @Test
     fun toggledOffPillClosesUpAndReturnsAtTheEnd() {
+        DrawerCatalog.specs.forEach { DrawerItems.setEnabled(context, it.id.name, true) }
         val before = DrawerItems.visibleOn(context, DrawerHome.TOOL)
         assertTrue(DrawerActionId.SCREENSHOT.name in before)
         DrawerItems.setEnabled(context, DrawerActionId.SCREENSHOT.name, false)
@@ -113,6 +117,7 @@ class DrawerEntrancesTest {
             .edit()
             .putString("item_order", DrawerItems.order(context).joinToString(","))
             .commit()
+        DrawerCatalog.specs.forEach { DrawerItems.setEnabled(context, it.id.name, true) }
         DrawerItems.moveVisibleTo(
             context,
             DrawerActionId.SNIP.name,
